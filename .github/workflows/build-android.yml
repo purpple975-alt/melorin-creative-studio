@@ -1,1 +1,71 @@
 
+name: Build Melorin Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'melorin-creative-studio-offline-v1.0.0.zip'
+      - '.github/workflows/build-android.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: Extract and prepare project
+        run: |
+          unzip -q melorin-creative-studio-offline-v1.0.0.zip -d extracted
+          SRC="extracted/melorin_creative_studio_offline"
+
+          test -f "$SRC/pubspec.yaml"
+          mkdir -p work
+
+          flutter create --platforms=android \
+            --project-name melorin_creative_studio work
+
+          cp -R "$SRC/lib" work/
+          cp "$SRC/pubspec.yaml" work/
+          cp "$SRC/analysis_options.yaml" work/
+
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("work/lib/main.dart")
+          s = p.read_text()
+          s = s.replace(".clamp(1, 20);", ".clamp(1, 20).toInt();")
+          s = s.replace(r"\\n", r"\n")
+          p.write_text(s)
+          PY
+
+      - name: Get dependencies
+        working-directory: work
+        run: flutter pub get
+
+      - name: Build APK
+        working-directory: work
+        run: flutter build apk --release
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Melorin-Android-APK
+          path: work/build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+          retention-days: 14
